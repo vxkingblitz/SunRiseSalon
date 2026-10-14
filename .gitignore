@@ -218,3 +218,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Bootstrap environments, frontend output and database backups
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+node_modules/
+dist/
+backups/
+*.dump
+*.sql.gz

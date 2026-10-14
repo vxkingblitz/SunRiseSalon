@@ -1,0 +1,8 @@
+**/.env
+**/.env.*
+**/.venv
+**/node_modules
+**/dist
+**/backups
+**/*.dump
+.git
