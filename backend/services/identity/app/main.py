@@ -6,10 +6,12 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from app.db import probe_database
+from app.metrics import install_metrics
 from app.settings import load_settings
 
 settings = load_settings()
 app = FastAPI(title="SunRiseSalon identity")
+install_metrics(app)
 
 
 @app.get("/health/live")

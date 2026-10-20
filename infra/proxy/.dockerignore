@@ -1,0 +1,4 @@
+*
+!Dockerfile
+!05-local-tls.sh
+!default.conf.template

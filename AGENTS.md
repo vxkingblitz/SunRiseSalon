@@ -2,11 +2,11 @@
 
 ## О проекте
 - SunRiseSalon — CRM одного бьюти-салона. Роли: мастер, админ салона, владелец. MVP: клиенты, услуги, расписание и записи. Филиалы, несколько салонов, оплаты, зарплаты, склад и отчёты вне первой версии.
-- Стек: Python/FastAPI, SQLAlchemy, Alembic и uv; Vue на JavaScript, Vite, Vue Router и Pinia; PostgreSQL; Celery с Redis-брокером; Nginx в production. Проверки: pytest, Ruff, mypy, ESLint, Vitest. Условия использования Playwright — в «Границах».
+- Стек: Python/FastAPI, SQLAlchemy, Alembic и uv; Vue на JavaScript, Vite, Vue Router и Pinia; PostgreSQL; Celery с Redis-брокером; Nginx в production; отдельный TLS reverse proxy, Prometheus и Grafana без экспортёров/cAdvisor. Проверки: pytest, Ruff, mypy, ESLint, Vitest. Условия использования Playwright — в «Границах».
 - Микросервисы: identity владеет сотрудниками, ролями, входом и доступом; salon — клиентами, услугами, расписанием и записями. Один экземпляр PostgreSQL, отдельные БД identity/salon и пользователи identity_app/salon_app. Контракты взаимодействия определяются в OpenSpec до реализации.
 - Текущий bootstrap содержит только технические API, страницу состояния, отдельные пустые цепочки Alembic и worker из пакета salon без прикладных задач. Авторизация, создание сотрудников/владельца и CRM ещё не реализованы. Доменные правила ниже остаются обязательными требованиями будущих изменений; infrastructure specs их не заменяют.
 - Worker — отдельный процесс; Redis используется только как брокер, result backend отсутствует. Напоминания, уведомления и каналы пока не реализовывать. Бизнес-задачи не определены; принадлежность будущих задач согласовать отдельно. Beat добавлять только после согласования периодических задач, сейчас его нет.
-- Согласованные точные версии платформ и зависимостей закреплены в manifests/locks и [README.md](README.md); полный список и digests — [отчёт bootstrap](docs/bootstrap-validation.md). Не менять их без согласования; production-образы фиксировать полным тегом и digest, без latest.
+- Согласованные точные версии платформ и зависимостей закреплены в manifests/locks и [README.md](README.md); новые согласованные версии мониторинга: prometheus-client 0.22.1, Prometheus 3.5.0, Grafana 12.1.1, OpenSSL 3.5.9-r0; полный список и digests — [отчёт bootstrap](docs/bootstrap-validation.md). Не менять их без согласования; production-образы фиксировать полным тегом и digest, без latest.
 
 ## Команды
 - Подготовка PATH, Python 3.13.16, Node 24.21.0/npm 11.19.0, uv 0.12.24, проверка Docker daemon, .env и первый запуск — [README.md](README.md). Команды ниже выполняются после этой подготовки. Локально Bash/Linux или WSL; приложения и worker запускаются из терминала, только PostgreSQL/Redis — Docker.
@@ -27,12 +27,13 @@
 - `backend/services/<service>/tests/`, `migrations/`, `alembic.ini`, `pyproject.toml`, `uv.lock`, `.python-version`, `Dockerfile` и `.dockerignore` принадлежат сервису.
 - `backend/tests/` — отдельно запускаемые интеграционные SQL-проверки с явным выбором тестового окружения.
 - `frontend/src/` — Vue-страницы, router и Pinia store; `frontend/tests/` — Vitest. JavaScript; TypeScript не добавлять без согласования. frontend/Dockerfile собирает статику, nginx.conf обслуживает её и API prefixes.
-- `compose.dev.yaml` — PostgreSQL/Redis на loopback; `compose.prod.yaml` — весь стек с независимыми migration jobs, healthchecks и постоянными volumes. `infra/postgres/init.sql` — только инициализация нового PostgreSQL volume.
+- `compose.dev.yaml` — PostgreSQL/Redis на loopback; `infra/proxy/`, `infra/prometheus/`, `infra/grafana/` — TLS и HTTP-мониторинг двух API, без БД/host exporters. `compose.prod.yaml` — весь стек с независимыми migration jobs, healthchecks и постоянными volumes. `infra/postgres/init.sql` — только инициализация нового PostgreSQL volume.
 - `scripts/` — ordinary checks, smoke и read-only probes; `docs/` — результаты проверок и production acceptance. `.env.example` — безопасный перечень окружения; реальные env и backups не коммитить.
 - `openspec/specs/` — действующие спецификации; `openspec/changes/` — proposal/design/delta specs/tasks; `openspec/config.yaml` — контекст и правила. `README.md` — воспроизводимая установка, запуск, проверки, backup/restore.
 - Не редактировать вручную сгенерированные сборки, виртуальные окружения и зависимости. Не менять `.agents/`, LICENSE и архив OpenSpec без связи с задачей.
 
 ## Соглашения
+- Production вход: HTTPS localhost:8443, HTTP 8080 перенаправляет; Prometheus 9090/Grafana 3000 доступны только на loopback. Все четыре порта переопределяются окружением. Сертификат/ключ, история и настройки мониторинга — отдельные project-scoped volumes; pg_dump их не сохраняет. Обязателен GRAFANA_ADMIN_PASSWORD; смена env не меняет пароль существующей Grafana БД.
 - Production полностью запускается Docker Compose без Python/Node и зависимостей приложения на хосте; frontend — статические файлы Nginx. Локальные процессы — по «Командам», с возможностью проверки фоновых задач.
 - PostgreSQL — основной источник бизнес-данных; Redis не может быть единственным хранилищем клиентов, записей и других данных CRM. Каждый сервис владеет своей БД, миграциями и credentials; другие сервисы обращаются через согласованные API, без доступа к чужим таблицам. Общий экземпляр PostgreSQL не означает общих прав/БД.
 - Мастер видит только свои записи и историю визитов клиента к себе, оставляет комментарии к своим записям. При получении записи или истории по идентификатору проверять принадлежность на бэкенде; визиты к другим мастерам не возвращать.

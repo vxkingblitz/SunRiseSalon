@@ -20,6 +20,7 @@ x-api-health: &api-health
   retries: 6
 
 services:
+  
   postgres:
     image: postgres:17.11-bookworm@sha256:3645570cccdfa447589da9f57dd740faa29b30938e861289a5574b6ca6b03826
     environment:
@@ -36,6 +37,7 @@ services:
       timeout: 3s
       retries: 30
     restart: unless-stopped
+  
   redis:
     image: redis:8.2.9-alpine3.22@sha256:5f2e6a105b2a8cc721911d5d29aadb032c25fe55b43e829e3d03413753ff47c2
     command: [redis-server, --appendonly, "yes"]
@@ -47,6 +49,7 @@ services:
       timeout: 3s
       retries: 30
     restart: unless-stopped
+  
   identity-migrate:
     image: sunrise-identity:bootstrap
     build: ./backend/services/identity
@@ -56,6 +59,7 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
+  
   salon-migrate:
     image: sunrise-salon:bootstrap
     build: ./backend/services/salon
@@ -65,6 +69,7 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
+  
   identity:
     image: sunrise-identity:bootstrap
     build: ./backend/services/identity
@@ -74,6 +79,7 @@ services:
         condition: service_completed_successfully
     healthcheck: *api-health
     restart: unless-stopped
+  
   salon:
     image: sunrise-salon:bootstrap
     build: ./backend/services/salon
@@ -83,6 +89,7 @@ services:
         condition: service_completed_successfully
     healthcheck: *api-health
     restart: unless-stopped
+  
   worker:
     image: sunrise-salon:bootstrap
     build: ./backend/services/salon
@@ -101,11 +108,10 @@ services:
       start_period: 20s
       retries: 6
     restart: unless-stopped
+  
   frontend:
     image: sunrise-frontend:bootstrap
     build: ./frontend
-    ports:
-      - "127.0.0.1:${PRODUCTION_HTTP_PORT:-8080}:80"
     depends_on:
       identity:
         condition: service_started
@@ -117,6 +123,69 @@ services:
       timeout: 3s
       retries: 6
     restart: unless-stopped
+
+  proxy:
+    image: sunrise-proxy:monitoring
+    build: ./infra/proxy
+    environment:
+      PRODUCTION_HTTPS_PORT: ${PRODUCTION_HTTPS_PORT:-8443}
+    ports:
+      - "127.0.0.1:${PRODUCTION_HTTP_PORT:-8080}:80"
+      - "127.0.0.1:${PRODUCTION_HTTPS_PORT:-8443}:443"
+    volumes:
+      - proxy_certs:/etc/nginx/certs
+    depends_on:
+      frontend:
+        condition: service_started
+    healthcheck:
+      test: [CMD, sh, -c, 'printf "GET /health/live HTTP/1.0\r\nHost: localhost\r\n\r\n" | openssl s_client -connect 127.0.0.1:443 -servername localhost -CAfile /etc/nginx/certs/localhost.crt -verify_hostname localhost -verify_return_error -quiet 2>/dev/null | grep -q "200 OK"']
+      interval: 10s
+      timeout: 6s
+      retries: 6
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=15d]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9090/-/ready]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.1@sha256:a1701c2180249361737a99a01bc770db39381640e4d631825d38ff4535efa47d
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:3000/api/health]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 6
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   redis_data:
+  proxy_certs:
+  prometheus_data:
+  grafana_data:

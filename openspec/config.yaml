@@ -34,7 +34,10 @@ context: |
   фронтенд выдаёт Nginx. Worker использует пакет salon; бизнес-задач и Beat нет.
   Redis используется только как брокер, не как источник бизнес-данных.
   Локальные порты: identity 8001, salon 8002, Vite 5173, PostgreSQL 5432,
-  Redis 6379, проверка production Nginx 8080; привязка к 127.0.0.1.
+  Redis 6379, production HTTP proxy 8080 → HTTPS localhost:8443, Prometheus 9090, Grafana 3000;
+  привязка к 127.0.0.1. Мониторинг без экспортёров/cAdvisor; собирает только HTTP API.
+  Согласованы prometheus-client 0.22.1, Prometheus 3.5.0, Grafana 12.1.1, OpenSSL 3.5.9-r0.
+  Самоподписанный сертификат, Prometheus и Grafana имеют project-scoped volumes.
   Конфигурация задаётся окружением, реальные .env не коммитятся, секреты не логируются.
   Production требует постоянных данных, readiness, порядка миграций и backup/restore.
   Playwright согласован как инструмент, но запуск, в том числе косвенный и в CI,

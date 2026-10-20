@@ -85,7 +85,7 @@ docker compose -p sunrise-prod -f compose.prod.yaml up -d --build --wait
 docker compose -p sunrise-prod -f compose.prod.yaml stop
 ```
 
-Страница: http://127.0.0.1:8080. Только Nginx публикует host-порт. Для другого порта задайте `PRODUCTION_HTTP_PORT` в .env или перед Compose-командой; внутренние адреса — postgres:5432, redis:6379, API:8000. Dev и production могут работать одновременно с разными project names и volumes. Python/Node на production-хосте не нужны: frontend — статические файлы Nginx, не Vite. Smoke использует только Bash/Docker CLI и runtime внутри выбранных контейнеров.
+Страница: https://localhost:8443. HTTP на 127.0.0.1:8080 отвечает 308 на HTTPS. Отдельный TLS proxy публикует HTTP/HTTPS; frontend/Nginx доступен только внутри Compose. Prometheus и Grafana публикуются только на loopback (9090/3000). Для других портов задайте `PRODUCTION_HTTP_PORT`, `PRODUCTION_HTTPS_PORT`, `PROMETHEUS_PORT`, `GRAFANA_PORT` в .env или перед Compose-командой; внутренние адреса — postgres:5432, redis:6379, API:8000. Dev и production могут работать одновременно с разными project names и volumes. Python/Node на production-хосте не нужны: frontend — статические файлы Nginx, не Vite. Smoke использует только Bash/Docker CLI и runtime внутри выбранных контейнеров.
 
 Сначала healthy PostgreSQL, затем независимые identity-migrate/salon-migrate, затем соответствующие API; worker ждёт salon-migrate и Redis. Jobs вызывают `alembic upgrade head` напрямую и завершаются. API сами миграции не запускают. Не запускайте параллельные deployment/migration jobs. При ошибке смотрите `docker compose -p sunrise-prod -f compose.prod.yaml ps -a`: ошибка identity не блокирует независимый запуск salon/worker. Для явной повторной миграции остановите зависимые процессы и выполните `docker compose -p sunrise-prod -f compose.prod.yaml run --rm identity-migrate` (либо salon-migrate) единственным оператором.
 
@@ -150,9 +150,73 @@ for service in identity salon; do
       --no-owner --no-acl --single-transaction
   ' sh "$service" < "$backup_dir/$service.dump"
 done
-PRODUCTION_HTTP_PORT=8082 docker compose -p "$restore_project" -f compose.prod.yaml up -d --build --wait
+PRODUCTION_HTTP_PORT=8082 PRODUCTION_HTTPS_PORT=8445 PROMETHEUS_PORT=9092 GRAFANA_PORT=3002 docker compose -p "$restore_project" -f compose.prod.yaml up -d --build --wait
 ./scripts/smoke-prod.sh --project "$restore_project"
-PRODUCTION_HTTP_PORT=8082 docker compose -p "$restore_project" -f compose.prod.yaml stop
+PRODUCTION_HTTP_PORT=8082 PRODUCTION_HTTPS_PORT=8445 PROMETHEUS_PORT=9092 GRAFANA_PORT=3002 docker compose -p "$restore_project" -f compose.prod.yaml stop
 ```
 
 `--single-transaction` откатывает неудачное восстановление целиком. Роли создаются init-процедурой, не `pg_dump`; `--no-owner --no-acl` восстанавливает объекты под своей сервисной ролью, ограничения подключения остаются у нового кластера. Проверьте контрольные данные приложения и heads (`identity_0001`, `salon_0001`), затем повторите smoke исходного project. Dumps содержат данные и требуют защищённого внешнего хранения; `backups/` исключён из Git и Docker context. Для смены паролей существующих ролей нужна отдельная административная процедура, изменение init env их не меняет.
+
+## HTTP-метрики API
+
+Каждый API предоставляет внутренний GET `/metrics` в формате Prometheus text.
+`http_requests_total{method,route,status}` считает завершённые запросы;
+`http_request_duration_seconds{method,route}` — histogram длительности ответа
+с buckets 0.005/0.01/0.025/0.05/0.1/0.25/0.5/1/2.5/5/10 секунд.
+`route` — шаблон FastAPI (например `/items/{item_id}`), для неизвестных путей
+`unmatched`; нестандартные методы обозначаются `OTHER`. Query, body, заголовки
+и идентификаторы клиентов в метрики не попадают. Health и сам scrape исключены.
+Пример после запроса неизвестного пути:
+`http_requests_total{method="GET",route="unmatched",status="404"} 1.0`.
+Counters сбрасываются при restart API; дашборд использует rate.
+`up=1` означает успешный scrape, а готовность БД проверяется через `/health/ready`.
+В dev `/metrics` доступен на loopback-портах 8001/8002; в production — внутри сети.
+
+## HTTPS и мониторинг полного Compose
+
+Перед запуском добавьте в существующий `.env` ключи из `.env.example`, включая
+обязательный `GRAFANA_ADMIN_PASSWORD`. Не выполняйте source .env. Новые зависимости:
+prometheus-client 0.22.1 в обоих API, Prometheus 3.5.0, Grafana 12.1.1,
+OpenSSL 3.5.9-r0 в proxy; текущие версии платформ сохранены.
+
+При первом старте proxy создаёт сертификат localhost на 365 дней (RSA 3072,
+SHA-256; SAN localhost, 127.0.0.1, ::1). Ключ с правами 600 хранится в
+`proxy_certs` выбранного project. Браузер покажет предупреждение о недоверенном
+сертификате: доверяйте только сертификату своего локального стека. Для получения
+публичного сертификата (из корня):
+
+```bash
+docker compose -p sunrise-prod -f compose.prod.yaml exec -T proxy cat /etc/nginx/certs/localhost.crt > /tmp/sunrise-localhost.crt
+curl --cacert /tmp/sunrise-localhost.crt https://localhost:8443/api/identity/health/ready
+```
+
+Smoke сам получает публичный сертификат выбранного project и проверяет TLS с
+hostname verification. Неполная, повреждённая, несовпадающая, просроченная пара
+останавливает proxy без замены файлов. Для ручной ротации остановите только proxy,
+сохраните обе старые части пары в защищённой копии, подготовьте новую полную пару
+с теми же SAN/назначением serverAuth и загрузите её в существующий cert volume
+одноразовым `docker compose run --no-deps --entrypoint sh proxy`; ключу задайте 600.
+Проверьте соответствие ключа/сертификата и срок, запустите proxy и повторите smoke.
+Не удаляйте volume и не копируйте закрытый ключ в Git/образ/логи.
+
+Prometheus: http://127.0.0.1:9090; Grafana: http://127.0.0.1:3000 (admin и пароль
+из окружения). Регистрация и анонимный доступ отключены. Источник Prometheus,
+дашборд SunRiseSalon APIs и правила scrape-недоступности двух API создаются
+автоматически. API опрашиваются каждые 15 секунд с timeout 5 секунд; история
+Prometheus хранится 15 дней. Пустой трафик даёт нулевую частоту/долю ошибок,
+p95 до появления запросов показывает No data. Экспортёров, cAdvisor и внешних
+каналов оповещений нет. Правила вычисляются каждые 20 секунд, порог отказа — 30 секунд. Состояния alert отражают scrape, не готовность БД.
+
+`prometheus_data`, `grafana_data`, `proxy_certs` имеют имена/labels выбранного
+Compose project. Restart/recreate с теми же volumes сохраняет историю, настройки
+и сертификат. pg_dump обеих БД **не** сохраняет мониторинг и TLS: эти volumes
+копируются отдельно средствами резервного копирования Docker volumes после
+остановки соответствующих сервисов; ключ требует защищённого хранения.
+Изменение GRAFANA_ADMIN_PASSWORD не меняет пароль в уже существующей Grafana БД.
+Для смены используйте UI Grafana: Administration → Users and access → Users →
+admin → Change password; затем согласованно обновите .env (smoke использует его
+актуальное значение). Не передавайте новый пароль аргументом CLI.
+
+Dev-процессы/порты и compose.dev.yaml сохраняются; мониторинг и TLS относятся
+к полному production Compose. Для параллельного тестового стека переопределяйте
+все четыре порта. Остановка — compose stop, без удаления volumes.

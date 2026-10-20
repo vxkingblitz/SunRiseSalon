@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 5s
+scrape_configs:
+  - job_name: identity
+    static_configs:
+      - targets: ['identity:8000']
+  - job_name: salon
+    static_configs:
+      - targets: ['salon:8000']

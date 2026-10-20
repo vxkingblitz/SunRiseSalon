@@ -1,5 +1,7 @@
 name: sunrise-dev
+
 services:
+
   postgres:
     image: postgres:17.11-bookworm@sha256:3645570cccdfa447589da9f57dd740faa29b30938e861289a5574b6ca6b03826
     environment:
@@ -17,6 +19,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
   redis:
     image: redis:8.2.9-alpine3.22@sha256:5f2e6a105b2a8cc721911d5d29aadb032c25fe55b43e829e3d03413753ff47c2
     ports:
@@ -26,5 +29,6 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
 volumes:
   postgres_data:
