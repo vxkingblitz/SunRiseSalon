@@ -39,5 +39,8 @@ def test_technical_surface_and_redis_independence(runtime, monkeypatch):
     monkeypatch.setattr(runtime, "probe_database", Mock())
     with TestClient(runtime.app) as client:
         assert client.get("/health/ready").status_code == 200
-        assert set(client.get("/openapi.json").json()["paths"]) == {"/health/live", "/health/ready"}
+        # New employee contracts coexist with technical readiness independently of Redis.
+        assert {"/health/live", "/health/ready", "/auth/login", "/users"} <= set(
+            client.get("/openapi.json").json()["paths"]
+        )
         assert client.get("/clients").status_code == 404

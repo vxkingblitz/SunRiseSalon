@@ -73,7 +73,11 @@ services:
   identity:
     image: sunrise-identity:bootstrap
     build: ./backend/services/identity
-    environment: *identity-env
+    environment:
+      <<: *identity-env
+      IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set IDENTITY_SERVICE_TOKEN (32+ characters)}
+      AUTH_COOKIE_SECURE: "true"
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-https://localhost:${PRODUCTION_HTTPS_PORT:-8443}}
     depends_on:
       identity-migrate:
         condition: service_completed_successfully
@@ -83,7 +87,10 @@ services:
   salon:
     image: sunrise-salon:bootstrap
     build: ./backend/services/salon
-    environment: *salon-env
+    environment:
+      <<: *salon-env
+      IDENTITY_SERVICE_TOKEN: ${IDENTITY_SERVICE_TOKEN:?Set IDENTITY_SERVICE_TOKEN (32+ characters)}
+      IDENTITY_URL: http://identity:8000
     depends_on:
       salon-migrate:
         condition: service_completed_successfully

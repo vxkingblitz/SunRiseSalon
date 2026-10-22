@@ -33,5 +33,11 @@ for service in ("identity", "salon"):
     assert "application/json" in content_type
     assert json.loads(body) == {"detail": "Not Found"}
     body, _ = request(f"/api/{service}/openapi.json")
-    assert set(json.loads(body)["paths"]) == {"/health/live", "/health/ready"}
-print("PASS HTTP | HTML/assets/SPA/API health/JSON 404/technical OpenAPI")
+    required = {"/health/live", "/health/ready"}
+    required |= {"/auth/login", "/users"} if service == "identity" else {"/appointments"}
+    assert required <= set(json.loads(body)["paths"])
+request("/api/identity/auth/me", 401)
+request("/api/identity/users", 401)
+request("/api/salon/appointments", 401)
+request("/api/identity/internal/auth/introspect", 404)
+print("PASS HTTP | HTML/assets/SPA/API health/JSON 404/domain OpenAPI/anonymous denial")

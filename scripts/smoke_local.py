@@ -25,7 +25,9 @@ def main():
     config = dotenv_values(ROOT / ".env")
     env = {"TEST_COMPOSE_PROJECT": project}
     for service in ("identity", "salon"):
-        password = __import__("os").environ.get("DB_PASSWORD") or config.get(service.upper() + "_DB_PASSWORD")
+        password = (__import__("os").environ.get("DB_PASSWORD")
+                    or __import__("os").environ.get(service.upper() + "_DB_PASSWORD")
+                    or config.get(service.upper() + "_DB_PASSWORD"))
         env[f"TEST_{service.upper()}_DATABASE_URL"] = URL.create(
             "postgresql+psycopg", username=service + "_app", password=password,
             host="127.0.0.1", port=5432, database=service,
@@ -42,7 +44,7 @@ def main():
         dsn = url.set(drivername="postgresql").render_as_string(hide_password=False)
         with psycopg.connect(dsn, connect_timeout=3) as connection:
             assert connection.execute("SELECT current_database(),current_user").fetchone() == (service, service + "_app")
-            assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (service + "_0001",)
+            assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (service + "_0002",)
         for foreign in ({"identity", "salon", "postgres", "template1"} - {service}):
             try:
                 psycopg.connect(url.set(drivername="postgresql", database=foreign).render_as_string(hide_password=False), connect_timeout=3)

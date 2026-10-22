@@ -1,6 +1,6 @@
 # SunRiseSalon
 
-CRM одного салона. Инфраструктурный каркас содержит два технических API, страницу состояния и отдельный Celery worker. Авторизация и функции CRM будут добавлены отдельными изменениями. Результаты проверок: [docs/bootstrap-validation.md](docs/bootstrap-validation.md).
+CRM одного салона: вход сотрудников, закрытое создание мастеров/админов владельцем, список сотрудников и просмотр записей мастера с серверной изоляцией. identity и salon сохраняют независимые БД, технические API и отдельный Celery worker. Результаты: [bootstrap](docs/bootstrap-validation.md), [вход и экраны сотрудников](docs/employee-auth-validation.md).
 
 ## Подготовка инструментов (Linux x86_64)
 
@@ -27,16 +27,18 @@ docker info
 
 `/tmp` очищается системой: при необходимости повторить подготовку. Для Docker нужны работающий daemon и доступ пользователя к его socket. Production требует только Bash и Docker/Compose на хосте.
 
-Авторизация и `create-owner` будут реализованы отдельным изменением. Playwright не запускается.
+Первого владельца создаёт интерактивная CLI после миграций. Публичной регистрации нет. Playwright не запускается.
 
-## Локальный запуск каркаса
+## Локальный запуск
 
 Из корня, после подготовки PATH из раздела выше:
 
 ```bash
 test -f .env || cp .env.example .env
 chmod 600 .env
-# Отредактировать .env: заменить пароли. Не выполнять source .env.
+# Отредактировать .env: заменить пароли и IDENTITY_SERVICE_TOKEN (32+ случайных символа).
+# Для локального HTTP оставить AUTH_COOKIE_SECURE=false и разрешить http://127.0.0.1:5173.
+# Не выполнять source .env.
 docker compose -p sunrise-dev -f compose.dev.yaml up -d --wait postgres redis
 uv sync --locked --project backend/services/identity
 uv sync --locked --project backend/services/salon
@@ -49,6 +51,7 @@ npm ci
 ```bash
 (cd backend/services/identity && uv run alembic upgrade head)
 (cd backend/services/salon && uv run alembic upgrade head)
+(cd backend/services/identity && uv run python -m app.cli create-owner)
 ```
 
 Каждый процесс — в отдельном терминале с подготовленным PATH:
@@ -74,6 +77,8 @@ docker compose -p sunrise-dev -f compose.dev.yaml stop
 
 Host-порты: PostgreSQL 5432, Redis 6379, API 8001/8002, Vite 5173; все на 127.0.0.1. Для приёмки с изменением данных используйте отдельный `sunrise-test-*` project. Не запускайте два dev-project одновременно на одинаковых портах. Smoke проверяет уже работающий стек и не запускает миграции/процессы. Ctrl+C останавливает host-процессы; volumes сохраняются. Изменение паролей в .env не меняет уже созданные роли PostgreSQL.
 
+Откройте `http://127.0.0.1:5173/login`. CLI запрашивает логин, имя, пароль и повтор пароля; пароль скрыт, параметров пароля нет. Повторный `create-owner` сохраняет существующего владельца и пароль, без повторного запроса. CLI требует терминал, не передавайте пароль через pipe. После очистки `/tmp` восстановите инструменты: существующий `.venv` может ссылаться на удалённый runtime.
+
 ## Production Compose (локальная проверка)
 
 После подготовки корневого .env, из корня:
@@ -81,6 +86,7 @@ Host-порты: PostgreSQL 5432, Redis 6379, API 8001/8002, Vite 5173; все �
 ```bash
 docker compose -p sunrise-prod -f compose.prod.yaml config --quiet
 docker compose -p sunrise-prod -f compose.prod.yaml up -d --build --wait
+docker compose -p sunrise-prod -f compose.prod.yaml exec identity python -m app.cli create-owner
 ./scripts/smoke-prod.sh --project sunrise-prod
 docker compose -p sunrise-prod -f compose.prod.yaml stop
 ```
@@ -95,7 +101,26 @@ docker compose -p sunrise-prod -f compose.prod.yaml stop
 
 Сырые IDENTITY_DB_PASSWORD/SALON_DB_PASSWORD задаются один раз в корневом .env. Используйте одинарные кавычки для @ / % # $: `IDENTITY_DB_PASSWORD='example@/%#$'`. Не делайте `source .env`; settings и Compose читают файл сами. Терминальные API читают только свой пароль. SQLAlchemy строит DSN без ручного encoding. Compose передаёт API только его DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD; административные и чужие credentials туда не попадают.
 
-Для host API defaults: DB_HOST=127.0.0.1, DB_PORT=5432, DB_NAME=identity|salon, DB_USER=identity_app|salon_app. Process env имеет приоритет над файлом; например, из каталога identity: `DB_PASSWORD='override@/%#$' uv run uvicorn app.main:app --host 127.0.0.1 --port 8001`. Явный process env DATABASE_URL со схемой postgresql+psycopg полностью заменяет файловую конфигурацию. Его нельзя смешивать с явными DB_* process env полями. Не храните дублирующие DSN в .env. Worker читает только CELERY_BROKER_URL; result backend, business tasks и Beat отсутствуют.
+Для host API defaults: DB_HOST=127.0.0.1, DB_PORT=5432, DB_NAME=identity|salon, DB_USER=identity_app|salon_app. Process env имеет приоритет над файлом; например, из каталога identity: `DB_PASSWORD='override@/%#$' uv run uvicorn app.main:app --host 127.0.0.1 --port 8001`. Явный process env DATABASE_URL со схемой postgresql+psycopg полностью заменяет файловую конфигурацию. Его нельзя смешивать с явными DB_* process env полями. Не храните дублирующие DSN в .env. Worker читает только CELERY_BROKER_URL; result backend, business tasks и Beat отсутствуют. Smoke-local принимает собственные IDENTITY_DB_PASSWORD/SALON_DB_PASSWORD из process env перед значениями .env.
+
+`IDENTITY_SERVICE_TOKEN` — один отдельный случайный секрет не короче 32 символов для identity и salon; генерируйте, например, `openssl rand -hex 32` и сохраните в защищённом .env. Он не передаётся frontend, worker и migration jobs. Host salon обращается к `IDENTITY_URL=http://127.0.0.1:8001`, контейнер salon — к `http://identity:8000`. `AUTH_ALLOWED_ORIGINS` — список доверенных браузерных Origin через запятую, без завершающего `/`; в production задайте только фактический HTTPS Origin, например `https://localhost:8443`. При смене HTTPS-порта обновите этот параметр. Production Compose принудительно задаёт `AUTH_COOKIE_SECURE=true`; host dev использует явное `false` из .env. Cookie HttpOnly/SameSite=Strict, сессия 12 часов; браузер не хранит пароль/сессионный токен в localStorage. Внутренний introspection закрыт внешним Nginx.
+
+## Экраны и доступ
+
+`/` — состояние сервисов, `/login` — вход, `/users` — пагинируемый список всех сотрудников для админа/владельца, `/users/new` — закрытая регистрация только владельцем. Создавать второго владельца, назначать роли и удалять сотрудников через API этого этапа нельзя. Админ читает список, но не создаёт учётные записи и не сбрасывает пароли.
+
+`/appointments` — записи на дату в UTC+3, `/appointments/:id` — карточка. Мастер получает только свои записи, включая прямые обращения к API; чужая карточка возвращает 404. Админ/владелец видят все записи. На новой БД список пуст: API/UI создания записей и тестового наполнения production нет. Снимки имени клиента/услуги хранятся в salon; статусы, отмена, перенос и история завершённых визитов будут спроектированы отдельно. Все строки сейчас занимают сохранённый интервал [начало, конец); смежные разрешены, пересечения одного мастера запрещены БД, включая конкурирующие транзакции.
+
+`/password` меняет собственный пароль с подтверждением текущего и завершает все сессии. В списке сотрудников владелец может сбросить пароль мастера/админа; их сессии также отзываются. Восстановление владельца сохраняет его логин/id и отзывает все его сессии:
+
+```bash
+# Из backend/services/identity, после применения миграций
+uv run python -m app.cli recover-owner
+# Либо из корня для запущенного production Compose
+docker compose -p sunrise-prod -f compose.prod.yaml exec identity python -m app.cli recover-owner
+```
+
+Миграции этого этапа: `identity_0002`, `salon_0002`, после независимых `*_0001`. Сначала backup и по одному оператору `alembic upgrade head` для каждого сервиса, затем CLI владельца и приложения. На новом volume migration jobs применяют схемы до запуска API; владельца создаёт оператор отдельно. Откат с удалением таблиц не выполняется автоматически; он требует отдельного разрешения и резервной копии.
 
 Live возвращает alive без инфраструктуры, ready выполняет SELECT 1 в своей БД с общим deadline 3 с и максимум двумя SQL probes на API-процесс. Redis не участвует в API readiness. Для гарантированного завершения зависшего libpq используются ограниченные дочерние процессы; их credentials передаются через stdin и не логируются. В образах зависимости заранее скомпилированы в bytecode.
 
@@ -113,12 +138,17 @@ export TEST_COMPOSE_PROJECT=sunrise-test-local
 docker compose -p "$TEST_COMPOSE_PROJECT" -f compose.dev.yaml up -d --wait postgres redis
 export TEST_IDENTITY_DATABASE_URL="$(cd backend/services/identity && UV_NO_SYNC=1 uv run python -c 'from app.settings import load_settings; print(load_settings().database_url.render_as_string(hide_password=False))')"
 export TEST_SALON_DATABASE_URL="$(cd backend/services/salon && UV_NO_SYNC=1 uv run python -c 'from app.settings import load_settings; print(load_settings().database_url.render_as_string(hide_password=False))')"
+UV_NO_SYNC=1 uv run --project backend/services/salon python -c 'import os, sys; sys.path.insert(0, "scripts"); from test_target import validate_target; validate_target(os.environ)'
+(cd backend/services/identity && UV_NO_SYNC=1 uv run alembic upgrade head)
+(cd backend/services/salon && UV_NO_SYNC=1 uv run alembic upgrade head)
 UV_NO_SYNC=1 uv run --project backend/services/salon pytest backend/tests
 docker compose -p "$TEST_COMPOSE_PROJECT" -f compose.dev.yaml stop
 unset BOOTSTRAP_TEST_ENV TEST_COMPOSE_PROJECT TEST_IDENTITY_DATABASE_URL TEST_SALON_DATABASE_URL
 ```
 
-Guard до соединения сверяет opt-in, префикс project, оба URL, Docker labels, health, volume и loopback-порт. Затем тесты проверяют current_database/current_user, изоляцию, привилегии и повторные миграции. Production с неопубликованным PostgreSQL проверяйте smoke-prod, а не этим host-runner. Изменения данных и искусственные отказы разрешены только в подтверждённых sunrise-test-* окружениях с восстановлением процессов в finally.
+Guard до соединения сверяет opt-in, префикс project, оба URL, Docker labels, health, volume и loopback-порт. Затем тесты проверяют current_database/current_user, изоляцию, привилегии, повторные миграции и конкурирующие интервалы записей. Production с неопубликованным PostgreSQL проверяйте smoke-prod, а не этим host-runner. Изменения данных и искусственные отказы разрешены только в подтверждённых sunrise-test-* окружениях с восстановлением процессов в finally.
+
+HTTPS acceptance в `backend/tests/test_employee_runtime.py` дополнительно требует TEST_HTTPS_BASE_URL (без завершающего `/`), TEST_TLS_CA (путь к публичному сертификату тестового proxy), TEST_OWNER_LOGIN и TEST_OWNER_PASSWORD. Передавайте пароль через скрытый интерактивный `read -rs`, затем `export TEST_OWNER_PASSWORD`; после тестов удалите его из окружения `unset TEST_OWNER_PASSWORD`. Эти тесты создают синтетических сотрудников/записи и временно останавливают identity с восстановлением в finally. Выполняйте только на новом проверенном sunrise-test-* с опубликованным loopback PostgreSQL и настроенным HTTPS Origin; без TEST_HTTPS_BASE_URL они явно пропускаются, обычные unit-тесты их не обнаруживают. Команда после настройки TEST_*: `UV_NO_SYNC=1 uv run --project backend/services/salon pytest backend/tests`. Никакие volumes или тестовые данные автоматически не удаляются.
 
 ## Резервная копия и тестовое восстановление
 
@@ -155,7 +185,7 @@ PRODUCTION_HTTP_PORT=8082 PRODUCTION_HTTPS_PORT=8445 PROMETHEUS_PORT=9092 GRAFAN
 PRODUCTION_HTTP_PORT=8082 PRODUCTION_HTTPS_PORT=8445 PROMETHEUS_PORT=9092 GRAFANA_PORT=3002 docker compose -p "$restore_project" -f compose.prod.yaml stop
 ```
 
-`--single-transaction` откатывает неудачное восстановление целиком. Роли создаются init-процедурой, не `pg_dump`; `--no-owner --no-acl` восстанавливает объекты под своей сервисной ролью, ограничения подключения остаются у нового кластера. Проверьте контрольные данные приложения и heads (`identity_0001`, `salon_0001`), затем повторите smoke исходного project. Dumps содержат данные и требуют защищённого внешнего хранения; `backups/` исключён из Git и Docker context. Для смены паролей существующих ролей нужна отдельная административная процедура, изменение init env их не меняет.
+`--single-transaction` откатывает неудачное восстановление целиком. Роли создаются init-процедурой, не `pg_dump`; `--no-owner --no-acl` восстанавливает объекты под своей сервисной ролью, ограничения подключения остаются у нового кластера. Проверьте контрольные данные приложения и heads (`identity_0002`, `salon_0002`), затем повторите smoke исходного project. Dumps содержат данные и требуют защищённого внешнего хранения; `backups/` исключён из Git и Docker context. Для смены паролей существующих ролей нужна отдельная административная процедура, изменение init env их не меняет.
 
 ## HTTP-метрики API
 

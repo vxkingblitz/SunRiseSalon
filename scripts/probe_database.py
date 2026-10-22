@@ -12,7 +12,7 @@ def connect(target):
 
 with connect(service) as connection:
     assert connection.execute("SELECT current_database(), current_user").fetchone() == (service, service + "_app")
-    assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (service + "_0001",)
+    assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (service + "_0002",)
     assert connection.execute("SELECT rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname=current_user").fetchone() == (False, False, False)
 for target in {"identity", "salon", "postgres", "template1"} - {service}:
     try:

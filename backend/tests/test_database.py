@@ -45,7 +45,8 @@ def test_migrations_repeat_and_only_own_revision(database):
         result = subprocess.run([str(root / ".venv/bin/alembic"), "upgrade", "head"], cwd=root, env=env, capture_output=True, timeout=30)
         assert result.returncode == 0, "Service migration failed (output withheld to protect credentials)"
     with connect(url) as connection:
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (service + "_0001",)
+        # New domain migrations extend each independent bootstrap chain.
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == (service + "_0002",)
 
 
 def test_control_data_transaction_rolled_back(database):

@@ -39,5 +39,8 @@ def test_technical_surface_and_redis_independence(runtime, monkeypatch):
     monkeypatch.setattr(runtime, "probe_database", Mock())
     with TestClient(runtime.app) as client:
         assert client.get("/health/ready").status_code == 200
-        assert set(client.get("/openapi.json").json()["paths"]) == {"/health/live", "/health/ready"}
+        # Appointment reads coexist with readiness; no client-management API is added.
+        assert {"/health/live", "/health/ready", "/appointments"} <= set(
+            client.get("/openapi.json").json()["paths"]
+        )
         assert client.get("/clients").status_code == 404
