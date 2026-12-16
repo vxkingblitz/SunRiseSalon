@@ -31,6 +31,9 @@ services:
     mem_limit: 384m
     cpus: 1
   waf:
+    depends_on:
+      frontend:
+        condition: service_healthy
     image: owasp/modsecurity-crs:4.25.2-nginx-202612140612-lts@sha256:a539844b166b52266de80fde1e34be4f44e13a7195fd1d776d27652bb8dee397
     networks: [edge, shield]
     environment:
@@ -45,7 +48,7 @@ services:
     mem_limit: 192m
     cpus: 0.75
     healthcheck:
-      test: [CMD, curl, --fail, --silent, --show-error, http://127.0.0.1:8080/health/live]
+      test: [CMD, curl, --fail, --silent, --show-error, -H, "Host: localhost", http://127.0.0.1:8080/health/live]
       interval: 3s
       timeout: 2s
       retries: 20
