@@ -9,6 +9,18 @@ on:
         description: Previous tag to restore
         required: true
 
+  workflow_call:
+    inputs:
+      current_tag:
+        type: string
+        required: true
+      rollback_tag:
+        type: string
+        required: true
+    secrets:
+      GHCR_READ_TOKEN:
+        required: false
+
 permissions:
   contents: read
   packages: read
@@ -19,15 +31,15 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || github.token }}
           CURRENT_TAG: ${{ inputs.current_tag }}
           ROLLBACK_TAG: ${{ inputs.rollback_tag }}
         run: |
           set -euo pipefail
           tag_pattern='^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$'
           [[ $CURRENT_TAG =~ $tag_pattern && $ROLLBACK_TAG =~ $tag_pattern ]]
-          image="ghcr.io/${GITHUB_REPOSITORY,,}-salon-ci"
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-salon"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
           docker pull "$image:$CURRENT_TAG"
           docker pull "$image:$ROLLBACK_TAG"
           trial="$RUNNER_TEMP/sunrise-trial"

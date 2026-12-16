@@ -31,14 +31,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - id: publish
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GHCR_WRITE_TOKEN || github.token }}
         run: |
           set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}-salon-ci"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-salon"
           tag="$image:$GITHUB_SHA"
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
           metadata="$RUNNER_TEMP/salon-image.json"
-          docker buildx build --push --provenance=false --build-arg APP_VERSION="$GITHUB_SHA" \
+          docker buildx build --push --build-arg APP_VERSION="$GITHUB_SHA" \
             --tag "$tag" --metadata-file "$metadata" backend/services/salon
           digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$metadata")
           printf 'release=%s@%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
@@ -51,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN || github.token }}
           RELEASE: ${{ needs.build.outputs.release }}
         run: |
           set -euo pipefail
@@ -59,7 +59,7 @@ jobs:
           infra/labs/create-env.sh "$trial" sunrise-test-actions
           export LAB_ENV_FILE="$trial/.env"
           trap 'infra/labs/compose.sh stop' EXIT
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
           docker pull "$RELEASE"
           infra/labs/compose.sh up -d --wait --scale salon=3 proxy
           infra/labs/observe-release.sh "$RELEASE" "$RUNNER_TEMP/lab-result"
@@ -68,3 +68,16 @@ jobs:
         with:
           name: delivery-evidence
           path: ${{ runner.temp }}/lab-result/
+
+  rollback:
+    if: github.ref == 'refs/heads/lab/delivery'
+    needs: deploy
+    uses: ./.github/workflows/lab-rollback.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      current_tag: ${{ github.sha }}
+      rollback_tag: abfd0d1ba99d-lr2-a
+    secrets:
+      GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
