@@ -1,0 +1,57 @@
+services:
+  postgres:
+    networks: [identity-db, salon-db]
+  redis:
+    networks: [broker]
+  identity-migrate:
+    command: [python, /opt/sunrise-lab/migrate-identity.py]
+    networks: [identity-db]
+    volumes:
+      - ./infra/labs/migrate-identity.py:/opt/sunrise-lab/migrate-identity.py:ro
+  salon-migrate:
+    networks: [salon-db]
+  identity:
+    networks: [api, identity-db]
+  salon:
+    image: ${LAB_BLUE_IMAGE:-sunrise-salon:bootstrap}
+    networks: [api, salon-db]
+  salon-green:
+    extends:
+      file: compose.prod.yaml
+      service: salon
+    image: ${LAB_GREEN_IMAGE:-sunrise-salon:bootstrap}
+    networks: [api, salon-db]
+  worker:
+    networks: [broker]
+  frontend:
+    networks: [edge, api]
+    volumes:
+      - ./infra/labs/frontend.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/labs/init-upstream.sh:/docker-entrypoint.d/25-lab-upstream.sh:ro
+  proxy:
+    image: nginx:1.30.5-alpine3.24@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94
+    build: !reset null
+    healthcheck:
+      test: [CMD, wget, --no-check-certificate, -q, -O, /dev/null, https://127.0.0.1/health/live]
+    networks: [edge]
+    environment:
+      NGINX_ENVSUBST_FILTER: PRODUCTION_HTTPS_PORT|LAB_EDGE_UPSTREAM|LAB_RATE_CONFIG
+      LAB_RATE_CONFIG: /dev/null
+      LAB_EDGE_UPSTREAM: ${LAB_EDGE_UPSTREAM:-frontend:80}
+    volumes:
+      - ${LAB_CERT_DIR:?Set LAB_CERT_DIR}:/etc/nginx/certs:ro
+      - ./infra/labs/proxy.conf.template:/etc/nginx/templates/default.conf.template:ro
+  prometheus:
+    networks: [api]
+  grafana:
+    networks: [api]
+networks:
+  edge:
+  api:
+    internal: true
+  identity-db:
+    internal: true
+  salon-db:
+    internal: true
+  broker:
+    internal: true

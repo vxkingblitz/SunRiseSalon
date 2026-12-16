@@ -1,0 +1,44 @@
+name: Salon lab rollback
+on:
+  workflow_dispatch:
+    inputs:
+      current_tag:
+        description: Tag to start on the runner
+        required: true
+      rollback_tag:
+        description: Previous tag to restore
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_TAG: ${{ inputs.current_tag }}
+          ROLLBACK_TAG: ${{ inputs.rollback_tag }}
+        run: |
+          set -euo pipefail
+          tag_pattern='^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$'
+          [[ $CURRENT_TAG =~ $tag_pattern && $ROLLBACK_TAG =~ $tag_pattern ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-salon"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$image:$CURRENT_TAG"
+          docker pull "$image:$ROLLBACK_TAG"
+          trial="$RUNNER_TEMP/sunrise-trial"
+          infra/labs/create-env.sh "$trial" sunrise-test-rollback
+          export LAB_ENV_FILE="$trial/.env"
+          trap 'infra/labs/compose.sh stop' EXIT
+          infra/labs/compose.sh up -d --wait --scale salon=3 proxy
+          infra/labs/release.sh "$image:$CURRENT_TAG"
+          infra/labs/observe-release.sh "$image:$ROLLBACK_TAG" "$RUNNER_TEMP/lab-result"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rollback-evidence
+          path: ${{ runner.temp }}/lab-result/

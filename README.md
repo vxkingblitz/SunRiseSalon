@@ -265,3 +265,57 @@ admin → Change password; затем согласованно обновите 
 Dev-процессы/порты и compose.dev.yaml сохраняются; мониторинг и TLS относятся
 к полному production Compose. Для параллельного тестового стека переопределяйте
 все четыре порта. Остановка — compose stop, без удаления volumes.
+
+## Учебные стенды ЛР 2 и ЛР 3
+
+Учебное наложение использует API и фронтенд SunRiseSalon, отдельные сети и
+тома проекта `sunrise-test-*`. Используйте свободные порты loopback. Из корня:
+
+```bash
+trial="$(mktemp -d)/delivery"
+infra/labs/create-env.sh "$trial" sunrise-test-delivery 18880 18443
+export LAB_ENV_FILE="$trial/.env"
+infra/labs/compose.sh up -d --wait --scale salon=3 proxy
+curl --cacert "$trial/certs/localhost.crt" -si https://localhost:18443/api/salon/health/ready
+infra/labs/route.sh salon round-robin bootstrap
+```
+
+В учебной identity-БД выполняется цепочка сотрудников из-за двух существующих
+файлов с ревизией `identity_0002`. TLS-сертификат для стенда создаётся на хосте.
+Штатный Dockerfile прокси использует согласованную версию OpenSSL из
+репозитория Alpine.
+
+Сборка, проверка и наблюдение за выкладкой версии с совместимой схемой salon:
+
+```bash
+docker build --target test backend/services/salon
+docker build --build-arg APP_VERSION=lab-b -t sunrise-lab-salon:lab-b backend/services/salon
+infra/labs/observe-release.sh sunrise-lab-salon:lab-b "$trial/upgrade"
+```
+
+По окончании образ активного пула виден в `release.log`, HTTP-коды и версии —
+в `summary.txt`. Для отката передайте образ предыдущей версии той же команде.
+Активный маршрут хранится во frontend-контейнере. При его пересоздании учебный
+маршрут инициализируется как `salon` и требует повторного выбора нужного пула.
+GitHub Actions строит и проверяет образ, доставляет его по digest на временный
+стенд и прикладывает журнал. Ручной workflow отката запускает две версии в
+одном новом стенде.
+
+Для ЛР 3 задайте отдельный проект и порты:
+
+```bash
+trial="$(mktemp -d)/defense"
+infra/labs/create-env.sh "$trial" sunrise-test-defense 18881 18444
+export LAB_ENV_FILE="$trial/.env"
+export LAB_DEFENSE=1 LAB_RATE_CONFIG=/etc/nginx/lab-limits/limits.conf
+infra/labs/compose.sh up -d --wait --scale salon=3 proxy waf fail2ban
+curl --cacert "$trial/certs/localhost.crt" -si https://localhost:18444/
+curl --cacert "$trial/certs/localhost.crt" -si -H 'X-Lab-Check: sunrise-control' https://localhost:18444/
+```
+
+Для сравнения режимов выполните
+`LAB_WAF_MODE=DetectionOnly infra/labs/compose.sh up -d --no-deps waf`, затем
+пересоздайте WAF с обычным режимом через `infra/labs/compose.sh up -d --no-deps waf`.
+Jail пишет правила в отдельный том, чтобы очередной проверенный reload Nginx
+применил их. После ручного снятия бана перечитайте правила той же командой.
+Завершайте стенд через `infra/labs/compose.sh stop`; тома сохраняются.

@@ -10,6 +10,13 @@ COPY pyproject.toml uv.lock .python-version ./
 
 RUN uv sync --locked --no-dev --no-editable --compile-bytecode
 
+FROM builder AS test
+
+RUN uv sync --locked --no-editable
+COPY app ./app
+COPY tests ./tests
+RUN .venv/bin/pytest --ignore=tests/test_checks.py --ignore=tests/test_smoke_guards.py --ignore=tests/test_target_guard.py && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy app
+
 FROM python:3.13.16-slim-bookworm@sha256:a1165e272e578941b84abc79e4ab38a0305cd12803a5c4247979ac7655f4d641 AS runtime
 
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
@@ -20,6 +27,10 @@ COPY --from=builder /app/.venv ./.venv
 COPY app ./app
 COPY migrations ./migrations
 COPY alembic.ini pyproject.toml uv.lock ./
+
+ARG APP_VERSION=bootstrap
+LABEL org.opencontainers.image.revision=$APP_VERSION \
+      org.opencontainers.image.source="https://github.com/vxkingblitz/SunRiseSalon"
 
 USER 10001:10001
 

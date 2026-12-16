@@ -1,0 +1,16 @@
+[DEFAULT]
+backend = polling
+bantime = 60
+findtime = 60
+maxretry = 3
+ignoreip = 127.0.0.1/8 ::1
+dbfile = :memory:
+
+[sshd]
+enabled = false
+
+[sunrise]
+enabled = true
+filter = sunrise-lab
+logpath = /var/log/sunrise-lab/lab-login.log
+action = sunrise-nginx

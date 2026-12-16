@@ -1,0 +1,56 @@
+services:
+  proxy:
+    environment:
+      LAB_EDGE_UPSTREAM: waf:8080
+      LAB_RATE_CONFIG: ${LAB_RATE_CONFIG:-/dev/null}
+      NGINX_ENVSUBST_FILTER: PRODUCTION_HTTPS_PORT|LAB_EDGE_UPSTREAM|LAB_RATE_CONFIG
+    networks: !override [edge]
+    volumes:
+      - ./infra/labs/limits.conf:/etc/nginx/lab-limits/limits.conf:ro
+      - lab_bans:/etc/nginx/lab-bans:ro
+    mem_limit: 96m
+    cpus: 0.5
+  frontend:
+    networks: !override [shield, api]
+    volumes:
+      - lab_login:/var/log/sunrise-lab
+  identity:
+    mem_limit: 384m
+    cpus: 0.75
+  salon:
+    mem_limit: 192m
+    cpus: 0.5
+  salon-green:
+    mem_limit: 192m
+    cpus: 0.5
+  postgres:
+    mem_limit: 384m
+    cpus: 1
+  waf:
+    image: owasp/modsecurity-crs:4.25.2-nginx-202612140612-lts@sha256:a539844b166b52266de80fde1e34be4f44e13a7195fd1d776d27652bb8dee397
+    networks: [edge, shield]
+    environment:
+      PORT: "8080"
+      MODSEC_RULE_ENGINE: ${LAB_WAF_MODE:-On}
+      MODSEC_AUDIT_LOG_PARTS: AZ
+      NGINX_WORKER_PROCESSES: "1"
+    volumes:
+      - ./infra/labs/waf.conf.template:/etc/nginx/templates/conf.d/default.conf.template:ro
+      - ./infra/labs/waf-marker.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
+    mem_limit: 192m
+    cpus: 0.75
+  fail2ban:
+    build: ./infra/labs/fail2ban
+    network_mode: none
+    volumes:
+      - lab_login:/var/log/sunrise-lab:ro
+      - lab_bans:/var/lib/sunrise-lab
+    depends_on:
+      frontend:
+        condition: service_healthy
+volumes:
+  lab_login:
+  lab_bans:
+networks:
+  shield:
+    internal: true

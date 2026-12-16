@@ -1,0 +1,49 @@
+resolver 127.0.0.11 valid=5s ipv6=off;
+resolver_timeout 2s;
+upstream frontend_backend {
+    zone frontend_backend 64k;
+    server ${LAB_EDGE_UPSTREAM} resolve;
+}
+server {
+    listen 80;
+    server_name localhost;
+    access_log off;
+    return 308 https://localhost:${PRODUCTION_HTTPS_PORT}$request_uri;
+}
+limit_req_zone $binary_remote_addr zone=lab_rate:1m rate=5r/s;
+limit_conn_zone $binary_remote_addr zone=lab_connections:1m;
+
+server {
+    listen 443 ssl;
+    server_name localhost;
+    access_log off;
+    ssl_certificate /etc/nginx/certs/localhost.crt;
+    ssl_certificate_key /etc/nginx/certs/localhost.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_tickets off;
+    client_header_timeout 5s;
+    client_body_timeout 5s;
+    keepalive_timeout 15s;
+    limit_req_status 429;
+    limit_conn_status 429;
+    include ${LAB_RATE_CONFIG};
+    include /etc/nginx/lab-bans/*.conf;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Content-Security-Policy "default-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'self'" always;
+    ssl_session_cache shared:TLS:10m;
+    location ~ ^/(metrics|api/(identity|salon)/metrics)/?$ {
+        default_type application/json;
+        return 404 '{"detail":"Not Found"}';
+    }
+    location / {
+        proxy_pass http://frontend_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_connect_timeout 1s;
+        proxy_read_timeout 5s;
+    }
+}

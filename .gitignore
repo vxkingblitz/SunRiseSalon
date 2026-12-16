@@ -231,5 +231,5 @@ backups/
 *.dump
 *.sql.gz
 
-labs/
+/labs/
 plans/

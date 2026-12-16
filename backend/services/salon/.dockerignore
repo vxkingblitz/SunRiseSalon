@@ -11,4 +11,3 @@
 **/*.dump
 **/*.sql.gz
 .git
-tests
