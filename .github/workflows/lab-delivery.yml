@@ -37,9 +37,10 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY,,}-salon-ci"
           tag="$image:$GITHUB_SHA"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker build --build-arg APP_VERSION="$GITHUB_SHA" -t "$tag" backend/services/salon
-          docker push "$tag"
-          digest=$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest.Digest}}' | jq -er 'select(test("^sha256:[a-f0-9]{64}$"))')
+          metadata="$RUNNER_TEMP/salon-image.json"
+          docker buildx build --push --provenance=false --build-arg APP_VERSION="$GITHUB_SHA" \
+            --tag "$tag" --metadata-file "$metadata" backend/services/salon
+          digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$metadata")
           printf 'release=%s@%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
   deploy:
     needs: build
