@@ -23,6 +23,8 @@
 - Production migration jobs вызывают `alembic upgrade head` напрямую, API/worker не запускают миграции сами. Порядок, повторный запуск, backup/restore и безопасная остановка — README. Остановка: `docker compose -p <project> -f <compose-file> stop`; host-процессы — Ctrl+C, volumes сохранять.
 - После миграций из identity: `uv run python -m app.cli create-owner`; восстановление владельца — `uv run python -m app.cli recover-owner`. В production из корня: `docker compose -p <project> -f compose.prod.yaml exec identity python -m app.cli create-owner` (либо recover-owner). Ввод пароля интерактивный без echo/аргументов/pipe; повторный create-owner сохраняет существующего владельца. Host HTTP dev требует AUTH_COOKIE_SECURE=false, production принудительно true; IDENTITY_SERVICE_TOKEN (32+ случайных символа) и AUTH_ALLOWED_ORIGINS — README/.env.example. Команда e2e не добавлена; правило Playwright — в «Границах».
 
+- Учебные ЛР 2 и ЛР 3 запускаются через `infra/labs/compose.sh` с отдельным `LAB_ENV_FILE`, созданным `infra/labs/create-env.sh`. Для защиты используется `LAB_DEFENSE=1`. Порты loopback, команды сборки и выкладки, остановка с сохранением томов и известное ограничение цепочки identity описаны в разделе README «Учебные стенды ЛР 2 и ЛР 3».
+
 ## Структура
 - `backend/services/{identity,salon}/app/` — независимые приложения; точки входа app/main.py, settings.py и db.py. В salon — app/worker.py. Не вводить общий доступ к таблицам или объединённый Python workspace без проектирования.
 - `backend/services/<service>/tests/`, `migrations/`, `alembic.ini`, `pyproject.toml`, `uv.lock`, `.python-version`, `Dockerfile` и `.dockerignore` принадлежат сервису.

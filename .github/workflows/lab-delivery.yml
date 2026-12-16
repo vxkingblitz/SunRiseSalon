@@ -34,7 +34,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}-salon"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-salon-ci"
           tag="$image:$GITHUB_SHA"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker build --build-arg APP_VERSION="$GITHUB_SHA" -t "$tag" backend/services/salon
