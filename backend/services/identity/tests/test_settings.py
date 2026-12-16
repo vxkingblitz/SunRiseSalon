@@ -79,3 +79,22 @@ def test_invalid_port(config, monkeypatch, port):
     monkeypatch.setenv("DB_PORT", port)
     with pytest.raises(ValueError):
         module.load_settings()
+
+
+def test_auth_settings(config, monkeypatch, tmp_path):
+    module, env = config
+    path = tmp_path / "accounts.enc"
+    env.write_text(f"ACCOUNTS_FILE={path}\nAUTH_ALLOWED_ORIGINS=https://localhost:8443\nAUTH_COOKIE_SECURE=true\n")
+    auth = module.load_auth_settings()
+    assert auth.accounts_file == path
+    assert auth.allowed_origins == frozenset({"https://localhost:8443"})
+    assert auth.cookie_secure is True
+
+
+@pytest.mark.parametrize("origin", ["*", "https://example.test/path", "null", "file://local", "https://u:secret-marker@example.test"])
+def test_invalid_auth_origin_is_safe(config, monkeypatch, origin):
+    module, _ = config
+    monkeypatch.setenv("AUTH_ALLOWED_ORIGINS", origin)
+    with pytest.raises(ValueError) as error:
+        module.load_auth_settings()
+    assert "secret-marker" not in str(error.value)
