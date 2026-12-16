@@ -44,4 +44,4 @@ async def ready() -> JSONResponse:
         await asyncio.to_thread(probe_database)
     except Exception:
         return JSONResponse({"service": "salon", "status": "not_ready"}, status_code=503)
-    return JSONResponse({"service": "salon", "status": "ready"})
+    return JSONResponse({"service": "salon", "status": "lab-red"})
