@@ -316,6 +316,6 @@ curl --cacert "$trial/certs/localhost.crt" -si -H 'X-Lab-Check: sunrise-control'
 Для сравнения режимов выполните
 `LAB_WAF_MODE=DetectionOnly infra/labs/compose.sh up -d --no-deps waf`, затем
 пересоздайте WAF с обычным режимом через `infra/labs/compose.sh up -d --no-deps waf`.
-Jail пишет правила в отдельный том, чтобы очередной проверенный reload Nginx
-применил их. После ручного снятия бана перечитайте правила той же командой.
+Jail пишет правила в отдельный том. Внешний Nginx проверяет конфигурацию
+и перечитывает правила при добавлении, удалении или истечении бана.
 Завершайте стенд через `infra/labs/compose.sh stop`; тома сохраняются.

@@ -1,5 +1,8 @@
 services:
   proxy:
+    depends_on:
+      waf:
+        condition: service_healthy
     environment:
       LAB_EDGE_UPSTREAM: waf:8080
       LAB_RATE_CONFIG: ${LAB_RATE_CONFIG:-/dev/null}
@@ -8,6 +11,7 @@ services:
     volumes:
       - ./infra/labs/limits.conf:/etc/nginx/lab-limits/limits.conf:ro
       - lab_bans:/etc/nginx/lab-bans:ro
+      - ./infra/labs/watch-bans.sh:/docker-entrypoint.d/40-lab-watch-bans.sh:ro
     mem_limit: 96m
     cpus: 0.5
   frontend:
@@ -32,13 +36,19 @@ services:
     environment:
       PORT: "8080"
       MODSEC_RULE_ENGINE: ${LAB_WAF_MODE:-On}
-      MODSEC_AUDIT_LOG_PARTS: AZ
+      MODSEC_AUDIT_ENGINE: ${LAB_WAF_AUDIT:-RelevantOnly}
+      MODSEC_AUDIT_LOG_PARTS: AHZ
       NGINX_WORKER_PROCESSES: "1"
     volumes:
       - ./infra/labs/waf.conf.template:/etc/nginx/templates/conf.d/default.conf.template:ro
       - ./infra/labs/waf-marker.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
     mem_limit: 192m
     cpus: 0.75
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --show-error, http://127.0.0.1:8080/health/live]
+      interval: 3s
+      timeout: 2s
+      retries: 20
   fail2ban:
     build: ./infra/labs/fail2ban
     network_mode: none
